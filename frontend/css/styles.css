@@ -200,6 +200,16 @@ button {
   box-shadow: var(--shadow-sm);
 }
 
+.brand-logo-img {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  object-fit: contain;
+  box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+  display: block;
+}
+
 .brand-title-wrap {
   display: flex;
   flex-direction: column;
