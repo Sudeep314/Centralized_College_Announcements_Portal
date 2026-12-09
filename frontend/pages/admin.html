@@ -59,6 +59,15 @@
     <!-- Alert Banner Container for Feedback -->
     <div id="admin-alert" class="alert" style="display: none;" role="alert"></div>
 
+    <!-- Live Background Email Status Notification Bar -->
+    <div id="email-status-bar" class="alert" style="display: none; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: 12px; z-index: 40; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);" role="status" aria-live="polite">
+      <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+        <span id="email-status-icon" aria-hidden="true" style="display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;"></span>
+        <span id="email-status-text" style="font-weight: 600;"></span>
+      </div>
+      <button type="button" id="email-status-close" aria-label="Dismiss notification" style="background: transparent; border: none; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px;">&times;</button>
+    </div>
+
     <!-- Filter & Search Controls in Admin -->
     <div class="controls-bar" style="padding: var(--space-4); margin-bottom: var(--space-5);">
       <div style="display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; justify-content: space-between;">
@@ -306,7 +315,7 @@
           <div class="form-group" style="background: #f0f9ff; border: 1.5px solid #bae6fd; border-radius: 10px; padding: var(--space-4); margin-top: var(--space-4);">
             <label class="form-checkbox-label" style="margin-bottom: 0;">
               <input type="checkbox" id="form-send-email">
-              <span><strong>Also send via Email</strong> (Send notice &amp; attachments via Gmail right after saving)</span>
+              <span><strong>Also send via Email</strong> (Sends in the background right after saving — no waiting)</span>
             </label>
 
             <div id="email-options-container" style="display: none; margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid #bae6fd;">

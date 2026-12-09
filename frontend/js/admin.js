@@ -24,6 +24,10 @@ const elements = {
   emptyCreateBtn: document.getElementById('empty-create-btn'),
   refreshBtn: document.getElementById('admin-refresh-btn'),
   alertBanner: document.getElementById('admin-alert'),
+  emailStatusBar: document.getElementById('email-status-bar'),
+  emailStatusIcon: document.getElementById('email-status-icon'),
+  emailStatusText: document.getElementById('email-status-text'),
+  emailStatusClose: document.getElementById('email-status-close'),
 
   // Filters
   searchInput: document.getElementById('admin-search-input'),
@@ -98,6 +102,8 @@ let itemToDelete = null;
 let quickEmailTargetItem = null;
 let recentRecipientsCache = [];
 let emailLogsCache = [];
+let emailStatusSeq = 0;
+let emailStatusHideTimer = null;
 let selectedNewFiles = []; // Array of local File objects
 let persistedFiles = [];   // Array of { url, name, isImage, size }
 let linksList = [];        // Array of { label, url }
@@ -190,6 +196,9 @@ function initAdmin() {
 
   if (elements.refreshEmailsBtn) {
     elements.refreshEmailsBtn.addEventListener('click', loadRecentEmails);
+  }
+  if (elements.emailStatusClose) {
+    elements.emailStatusClose.addEventListener('click', hideEmailStatusBar);
   }
 
   // Delete Modal Listeners
@@ -819,7 +828,7 @@ async function handleFormSubmit(e) {
   const primaryFileUrl = allUploadedFiles.length > 0 ? allUploadedFiles[0].url : null;
   const primaryAttachmentUrl = validLinks.length > 0 ? validLinks[0].url : null;
 
-  // Prepare full payload
+  // Prepare full payload (save immediately without blocking on SMTP)
   const payload = {
     title,
     description,
@@ -832,39 +841,29 @@ async function handleFormSubmit(e) {
     attachmentUrl: primaryAttachmentUrl,
     files: allUploadedFiles,
     links: validLinks,
-    sendEmail,
-    emailRecipients: sendEmail ? validEmailList : [],
   };
 
   // Set submitting state
   elements.saveBtn.disabled = true;
-  elements.saveBtn.textContent = sendEmail ? 'Saving & Sending Email...' : 'Saving to Database...';
+  elements.saveBtn.textContent = 'Saving to Database...';
 
   try {
     const res = isEditing
       ? await api.updateAnnouncement(id, payload)
       : await api.createAnnouncement(payload);
 
+    const savedAnnouncement = res && res.data ? res.data : res;
+    const savedId = savedAnnouncement?._id || savedAnnouncement?.id || id;
     const actionWord = isEditing ? 'updated' : 'created';
-    if (res && res.emailResult) {
-      if (res.emailResult.sent) {
-        showAlert(
-          `Announcement "${title}" ${actionWord} & emailed to ${res.emailResult.recipients.length} recipient(s)!`,
-          'success'
-        );
-      } else {
-        showAlert(
-          `Announcement "${title}" ${actionWord}, but email delivery failed: ${res.emailResult.error}`,
-          'error'
-        );
-      }
-    } else {
-      showAlert(`Announcement "${title}" ${actionWord} successfully!`, 'success');
-    }
 
+    showAlert(`Announcement "${title}" ${actionWord} successfully!`, 'success');
     closeFormModal();
-    // Synchronize fresh data from backend
-    await Promise.all([loadAdminAnnouncements(), loadRecentEmails()]);
+    await loadAdminAnnouncements();
+
+    // Dispatch email in background so the admin does not wait for SMTP
+    if (sendEmail && savedId && validEmailList.length > 0) {
+      sendEmailInBackground(savedId, title, validEmailList);
+    }
   } catch (err) {
     console.error('[Form Submit Error]', err);
     if (err.status === 401) return handleAuthExpired();
@@ -1206,7 +1205,7 @@ function closeQuickEmailModal() {
   elements.quickEmailRecipients.classList.remove('is-invalid');
 }
 
-async function handleQuickEmailSubmit(e) {
+function handleQuickEmailSubmit(e) {
   e.preventDefault();
   if (!quickEmailTargetItem) return;
 
@@ -1234,21 +1233,88 @@ async function handleQuickEmailSubmit(e) {
   const noticeId = quickEmailTargetItem._id || quickEmailTargetItem.id;
   const noticeTitle = quickEmailTargetItem.title;
 
-  elements.submitQuickEmailBtn.disabled = true;
-  elements.submitQuickEmailBtn.textContent = 'Sending Email...';
+  closeQuickEmailModal();
+  sendEmailInBackground(noticeId, noticeTitle, validEmails);
+}
+
+/**
+ * Updates the persistent top email status notification bar
+ */
+function showEmailStatusBar(state, message) {
+  if (!elements.emailStatusBar) return;
+  clearTimeout(emailStatusHideTimer);
+
+  const stylesByState = {
+    sending: {
+      bg: '#eff6ff',
+      color: '#1e40af',
+      border: '#93c5fd',
+      iconHtml:
+        '<span class="spinner" style="width:16px;height:16px;border-width:2.5px;margin:0;border-color:#bfdbfe;border-top-color:#2563eb;"></span>',
+    },
+    sent: {
+      bg: 'var(--color-success-bg, #dcfce7)',
+      color: 'var(--color-success-text, #166534)',
+      border: 'var(--color-success-border, #86efac)',
+      iconHtml: '<span style="font-size:16px;font-weight:700;">&#10003;</span>',
+    },
+    error: {
+      bg: 'var(--color-danger-bg, #fee2e2)',
+      color: 'var(--color-danger-text, #991b1b)',
+      border: 'var(--color-danger-border, #fca5a5)',
+      iconHtml: '<span style="font-size:16px;font-weight:700;">&#9888;</span>',
+    },
+  };
+
+  const style = stylesByState[state] || stylesByState.sending;
+  elements.emailStatusBar.style.display = 'flex';
+  elements.emailStatusBar.style.backgroundColor = style.bg;
+  elements.emailStatusBar.style.color = style.color;
+  elements.emailStatusBar.style.border = `1px solid ${style.border}`;
+  elements.emailStatusIcon.innerHTML = style.iconHtml;
+  elements.emailStatusText.textContent = message;
+}
+
+function hideEmailStatusBar() {
+  clearTimeout(emailStatusHideTimer);
+  if (elements.emailStatusBar) {
+    elements.emailStatusBar.style.display = 'none';
+  }
+}
+
+/**
+ * Sends announcement email asynchronously without blocking the Admin UI
+ */
+async function sendEmailInBackground(announcementId, title, recipients) {
+  const seq = ++emailStatusSeq;
+  const recipientCount = recipients.length;
+
+  showEmailStatusBar(
+    'sending',
+    `Sending email for "${title}" to ${recipientCount} recipient${recipientCount > 1 ? 's' : ''}...`
+  );
 
   try {
-    const res = await api.sendAnnouncementEmail(noticeId, validEmails);
-    showAlert(res.message || `Email for "${noticeTitle}" sent to ${validEmails.length} recipient(s)!`, 'success');
-    closeQuickEmailModal();
+    await api.sendAnnouncementEmail(announcementId, recipients);
+    if (seq === emailStatusSeq) {
+      showEmailStatusBar(
+        'sent',
+        `Email sent for "${title}" to ${recipientCount} recipient${recipientCount > 1 ? 's' : ''}!`
+      );
+      emailStatusHideTimer = setTimeout(() => {
+        if (seq === emailStatusSeq) hideEmailStatusBar();
+      }, 5000);
+    }
     await loadRecentEmails();
   } catch (err) {
     if (err.status === 401) return handleAuthExpired();
-    showAlert(`Failed to send email: ${err.message}`, 'error');
+    if (seq === emailStatusSeq) {
+      showEmailStatusBar('error', `Email failed for "${title}": ${err.message}`);
+      emailStatusHideTimer = setTimeout(() => {
+        if (seq === emailStatusSeq) hideEmailStatusBar();
+      }, 8000);
+    }
     await loadRecentEmails();
-  } finally {
-    elements.submitQuickEmailBtn.disabled = false;
-    elements.submitQuickEmailBtn.textContent = 'Send Email';
   }
 }
 
