@@ -114,7 +114,17 @@ export function applyClientFilters(announcements, criteria = FilterState) {
     });
   }
 
-  // 3. Sort Order
+  // 3. Upcoming Deadline Filter (exclude missing & expired deadlines)
+  if (criteria.sort === 'deadline') {
+    const nowMs = Date.now();
+    results = results.filter((item) => {
+      if (!item.deadline) return false;
+      const deadMs = new Date(item.deadline).getTime();
+      return !isNaN(deadMs) && deadMs >= nowMs;
+    });
+  }
+
+  // 4. Sort Order
   results.sort((a, b) => {
     // Pinned notices always float to top unless sorting specifically overrides
     const dateA = new Date(a.publishedAt || a.createdAt || 0).getTime();
@@ -125,9 +135,8 @@ export function applyClientFilters(announcements, criteria = FilterState) {
     }
 
     if (criteria.sort === 'deadline') {
-      // Items with upcoming deadlines come first, missing deadlines go to end
-      const deadA = a.deadline ? new Date(a.deadline).getTime() : Infinity;
-      const deadB = b.deadline ? new Date(b.deadline).getTime() : Infinity;
+      const deadA = new Date(a.deadline).getTime();
+      const deadB = new Date(b.deadline).getTime();
       return deadA - deadB;
     }
 

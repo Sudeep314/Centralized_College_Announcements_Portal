@@ -63,13 +63,26 @@ export const getAnnouncements = async (req, res, next) => {
     }
 
     // 3. Sorting logic
-    // Pinned announcements always appear at the top, followed by date sorting
-    const sortDirection = sort.toLowerCase() === 'oldest' ? 1 : -1;
-    const sortOptions = {
-      pinned: -1,
-      publishedAt: sortDirection,
-      _id: sortDirection, // Stable secondary sort
-    };
+    const normalizedSort = sort.toLowerCase();
+    let sortOptions;
+
+    if (normalizedSort === 'deadline') {
+      // Show only active/upcoming deadlines (not expired or missing), soonest first
+      query.deadline = { $gte: new Date() };
+      sortOptions = {
+        deadline: 1,
+        pinned: -1,
+        _id: 1,
+      };
+    } else {
+      // Pinned announcements always appear at the top, followed by date sorting
+      const sortDirection = normalizedSort === 'oldest' ? 1 : -1;
+      sortOptions = {
+        pinned: -1,
+        publishedAt: sortDirection,
+        _id: sortDirection, // Stable secondary sort
+      };
+    }
 
     // 4. Pagination calculations
     const pageNumber = Math.max(1, parseInt(page, 10) || 1);
