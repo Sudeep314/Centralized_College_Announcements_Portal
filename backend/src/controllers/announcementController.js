@@ -1,4 +1,27 @@
 import Announcement from '../models/Announcement.js';
+import { sendAnnouncementEmail } from '../services/emailService.js';
+
+/**
+ * Dispatches an announcement email if requested, returning structured result
+ * without throwing so the saved announcement response is preserved.
+ */
+async function dispatchEmailIfRequested(announcement, sendEmail, emailRecipients) {
+  const shouldSend = sendEmail === true || sendEmail === 'true';
+  if (!shouldSend) return null;
+
+  try {
+    return await sendAnnouncementEmail({
+      announcement,
+      recipients: emailRecipients,
+    });
+  } catch (err) {
+    return {
+      sent: false,
+      recipients: [],
+      error: err.message || 'Email dispatch failed',
+    };
+  }
+}
 
 /**
  * @desc    Get all announcements with search, category filtering, sorting, and pagination
@@ -126,6 +149,8 @@ export const createAnnouncement = async (req, res, next) => {
       files,
       links,
       pinned,
+      sendEmail,
+      emailRecipients,
     } = req.body;
 
     const filesArray = Array.isArray(files) ? files : [];
@@ -149,11 +174,13 @@ export const createAnnouncement = async (req, res, next) => {
     });
 
     const savedAnnouncement = await newAnnouncement.save();
+    const emailResult = await dispatchEmailIfRequested(savedAnnouncement, sendEmail, emailRecipients);
 
     res.status(201).json({
       success: true,
       message: 'Announcement created successfully',
       data: savedAnnouncement,
+      ...(emailResult ? { emailResult } : {}),
     });
   } catch (error) {
     next(error);
@@ -189,6 +216,8 @@ export const updateAnnouncement = async (req, res, next) => {
       files,
       links,
       pinned,
+      sendEmail,
+      emailRecipients,
     } = req.body;
 
     // Apply updates if provided in request body
@@ -215,11 +244,13 @@ export const updateAnnouncement = async (req, res, next) => {
     if (pinned !== undefined) existingAnnouncement.pinned = pinned;
 
     const updatedAnnouncement = await existingAnnouncement.save();
+    const emailResult = await dispatchEmailIfRequested(updatedAnnouncement, sendEmail, emailRecipients);
 
     res.status(200).json({
       success: true,
       message: 'Announcement updated successfully',
       data: updatedAnnouncement,
+      ...(emailResult ? { emailResult } : {}),
     });
   } catch (error) {
     next(error);

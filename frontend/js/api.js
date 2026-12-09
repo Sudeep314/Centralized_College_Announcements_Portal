@@ -267,6 +267,44 @@ export const api = {
   },
 
   /**
+   * Fetch recently sent email logs and unique recent recipient addresses (Admin protected)
+   * GET /emails/recent
+   *
+   * @returns {Promise<{ logs: Array, recentRecipients: Array<string> }>}
+   */
+  async getRecentEmails() {
+    const res = await request('/emails/recent', { method: 'GET' });
+    return (res && res.data) ? res.data : { logs: [], recentRecipients: [] };
+  },
+
+  /**
+   * Send an existing announcement to recipient email(s) (Admin protected)
+   * POST /emails/send
+   *
+   * @param {number|string} announcementId
+   * @param {string|string[]} recipients
+   */
+  async sendAnnouncementEmail(announcementId, recipients) {
+    return request('/emails/send', {
+      method: 'POST',
+      body: JSON.stringify({ announcementId, recipients }),
+    });
+  },
+
+  /**
+   * Delete an email log entry (Admin protected)
+   * DELETE /emails/logs/:id
+   *
+   * @param {string} id
+   */
+  async deleteEmailLog(id) {
+    if (!id) throw new Error('Email log ID is required');
+    return request(`/emails/logs/${id}`, {
+      method: 'DELETE',
+    });
+  },
+
+  /**
    * Admin Login
    * Tries POST /auth/login and falls back to POST /admin/login
    *

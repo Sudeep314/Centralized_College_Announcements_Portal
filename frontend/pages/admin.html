@@ -127,6 +127,43 @@
       </div>
     </div>
 
+    <!-- Recently Sent Emails Log Section -->
+    <section id="recent-emails-section" class="card" style="margin-top: var(--space-6); padding: 0; overflow: hidden;">
+      <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--color-border); background: #f8fafc;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <h2 style="font-size: var(--font-size-lg); font-weight: 700; color: var(--color-text-main); margin: 0;">
+            Recently Sent Emails
+          </h2>
+          <span id="recent-emails-count" class="badge" style="background: #dbeafe; color: #1d4ed8; font-size: 12px;">0</span>
+        </div>
+        <button type="button" id="refresh-emails-btn" class="btn btn-secondary btn-sm">
+          Refresh Mail Log
+        </button>
+      </div>
+
+      <div id="recent-emails-empty" style="padding: var(--space-6); text-align: center; color: var(--color-text-muted); font-size: var(--font-size-sm);">
+        No emails have been sent yet. Check <strong>"Also send via Email"</strong> when creating an announcement to send &amp; track dispatches here.
+      </div>
+
+      <div id="recent-emails-table-wrap" class="admin-table-container" style="display: none;">
+        <table class="admin-table" style="width: 100%; border-collapse: collapse; text-align: left; font-size: var(--font-size-sm);">
+          <thead style="background-color: var(--color-bg); border-bottom: 1px solid var(--color-border); color: var(--color-text-muted); font-size: var(--font-size-xs); text-transform: uppercase;">
+            <tr>
+              <th style="padding: var(--space-3) var(--space-4);">Sent At</th>
+              <th style="padding: var(--space-3) var(--space-4);">Announcement</th>
+              <th style="padding: var(--space-3) var(--space-4);">Recipients</th>
+              <th style="padding: var(--space-3) var(--space-4);">Attachments</th>
+              <th style="padding: var(--space-3) var(--space-4);">Status</th>
+              <th style="padding: var(--space-3) var(--space-4); text-align: right;">Action</th>
+            </tr>
+          </thead>
+          <tbody id="recent-emails-tbody">
+            <!-- Dynamically populated email logs -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
   </main>
 
   <!-- ========================================================================
@@ -265,6 +302,40 @@
             </label>
           </div>
 
+          <!-- Email Notification Section -->
+          <div class="form-group" style="background: #f0f9ff; border: 1.5px solid #bae6fd; border-radius: 10px; padding: var(--space-4); margin-top: var(--space-4);">
+            <label class="form-checkbox-label" style="margin-bottom: 0;">
+              <input type="checkbox" id="form-send-email">
+              <span><strong>Also send via Email</strong> (Send notice &amp; attachments via Gmail right after saving)</span>
+            </label>
+
+            <div id="email-options-container" style="display: none; margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid #bae6fd;">
+              <label for="form-email-recipients" class="form-label" style="font-weight: 600;">
+                Recipient Email(s) <span class="required">*</span>
+              </label>
+              <input
+                type="text"
+                id="form-email-recipients"
+                class="form-control"
+                placeholder="e.g., student1@rvce.edu.in, student2@gmail.com"
+                style="background: #ffffff;"
+              >
+              <span id="email-recipients-error" class="form-error" style="display: none;">Please enter at least one valid email address.</span>
+              <span class="form-helper" style="display: block; margin-top: 4px;">
+                Separate multiple email addresses with commas. Uploaded files &amp; links will be included automatically.
+              </span>
+
+              <!-- Recently Used Email Chips -->
+              <div id="recent-recipients-wrap" style="display: none; margin-top: var(--space-3);">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                  <span style="font-size: 12px; font-weight: 600; color: #0369a1;">Recently Sent Emails (Click to add):</span>
+                  <button type="button" id="add-all-recent-btn" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px;">+ Add All Recent</button>
+                </div>
+                <div id="recent-recipients-chips" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+              </div>
+            </div>
+          </div>
+
         </div>
 
         <div class="modal-footer">
@@ -275,6 +346,53 @@
         </div>
       </form>
 
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       Quick Send Email Modal Dialog (For Existing Announcements)
+       ======================================================================== -->
+  <div id="quick-email-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="quick-email-title">
+    <div class="modal-dialog" style="max-width: 540px;">
+      <div class="modal-header">
+        <h2 id="quick-email-title" class="modal-title">Send Announcement via Email</h2>
+        <button type="button" id="close-quick-email-btn" class="modal-close-btn" aria-label="Close dialog">&times;</button>
+      </div>
+
+      <form id="quick-email-form" novalidate>
+        <div class="modal-body">
+          <div style="margin-bottom: var(--space-4); padding: var(--space-3); background: #f8fafc; border-left: 3px solid var(--color-primary, #2563eb); border-radius: var(--radius-sm);">
+            <div style="font-size: 11px; text-transform: uppercase; color: var(--color-text-muted); font-weight: 600;">Selected Announcement</div>
+            <div id="quick-email-notice-title" style="font-weight: 600; color: var(--color-text-main); margin-top: 2px;"></div>
+          </div>
+
+          <div class="form-group">
+            <label for="quick-email-recipients" class="form-label">Recipient Email(s) <span class="required">*</span></label>
+            <input
+              type="text"
+              id="quick-email-recipients"
+              class="form-control"
+              placeholder="e.g., student1@rvce.edu.in, student2@gmail.com"
+              required
+            >
+            <span id="quick-email-error" class="form-error" style="display: none;">Please enter at least one valid email address.</span>
+            <span class="form-helper">Separate multiple email addresses with commas.</span>
+          </div>
+
+          <div id="quick-recent-recipients-wrap" style="display: none; margin-top: var(--space-2);">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+              <span style="font-size: 12px; font-weight: 600; color: #0369a1;">Recently Sent Emails (Click to add):</span>
+              <button type="button" id="quick-add-all-recent-btn" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px;">+ Add All Recent</button>
+            </div>
+            <div id="quick-recent-recipients-chips" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="cancel-quick-email-btn" class="btn btn-secondary">Cancel</button>
+          <button type="submit" id="submit-quick-email-btn" class="btn btn-primary">Send Email</button>
+        </div>
+      </form>
     </div>
   </div>
 

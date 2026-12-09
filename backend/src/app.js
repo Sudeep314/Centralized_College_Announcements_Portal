@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import announcementRoutes from './routes/announcementRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
+import emailRoutes from './routes/emailRoutes.js';
 import { notFound } from './middleware/notFound.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
@@ -67,6 +68,7 @@ app.get('/api/health', healthHandler);
 app.use('/api/auth', authRoutes);
 app.use('/api/announcements', announcementRoutes);
 app.use('/api/upload', uploadRoutes);
+app.use('/api/emails', emailRoutes);
 
 // 6. Catch-all route for unmatched endpoints (404)
 app.use(notFound);

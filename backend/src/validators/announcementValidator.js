@@ -1,6 +1,33 @@
 import { body, param, validationResult } from 'express-validator';
+import { parseRecipientEmails } from '../services/emailService.js';
 
 const ALLOWED_CATEGORIES = ['Academics', 'Examinations', 'Events', 'General'];
+
+const emailNotificationValidators = [
+  body('sendEmail')
+    .optional()
+    .isBoolean()
+    .withMessage('sendEmail must be a boolean value (true or false)')
+    .toBoolean(),
+
+  body('emailRecipients')
+    .optional({ nullable: true })
+    .custom((val, { req }) => {
+      const shouldSend = req.body.sendEmail === true || req.body.sendEmail === 'true';
+      if (!shouldSend && (!val || (Array.isArray(val) && val.length === 0))) {
+        return true;
+      }
+
+      const { validEmails, invalidEmails } = parseRecipientEmails(val);
+      if (invalidEmails.length > 0) {
+        throw new Error(`Invalid email address(es): ${invalidEmails.join(', ')}`);
+      }
+      if (shouldSend && validEmails.length === 0) {
+        throw new Error('At least one valid recipient email is required when sending via email');
+      }
+      return true;
+    }),
+];
 
 /**
  * Middleware that inspects express-validator validation results
@@ -98,6 +125,8 @@ export const createAnnouncementValidator = [
     .withMessage('pinned must be a boolean value (true or false)')
     .toBoolean(),
 
+  ...emailNotificationValidators,
+
   handleValidationErrors,
 ];
 
@@ -183,6 +212,8 @@ export const updateAnnouncementValidator = [
     .isBoolean()
     .withMessage('pinned must be a boolean value (true or false)')
     .toBoolean(),
+
+  ...emailNotificationValidators,
 
   handleValidationErrors,
 ];

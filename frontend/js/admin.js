@@ -51,11 +51,38 @@ const elements = {
   addLinkBtn: document.getElementById('add-link-btn'),
   linksListContainer: document.getElementById('links-list-container'),
   formPinned: document.getElementById('form-pinned'),
+  formSendEmail: document.getElementById('form-send-email'),
+  emailOptionsContainer: document.getElementById('email-options-container'),
+  formEmailRecipients: document.getElementById('form-email-recipients'),
+  emailRecipientsError: document.getElementById('email-recipients-error'),
+  recentRecipientsWrap: document.getElementById('recent-recipients-wrap'),
+  recentRecipientsChips: document.getElementById('recent-recipients-chips'),
+  addAllRecentBtn: document.getElementById('add-all-recent-btn'),
   titleError: document.getElementById('title-error'),
   descError: document.getElementById('desc-error'),
   saveBtn: document.getElementById('save-announcement-btn'),
   closeFormModalBtn: document.getElementById('close-form-modal-btn'),
   cancelFormBtn: document.getElementById('cancel-form-btn'),
+
+  // Recently Sent Emails Section
+  recentEmailsCount: document.getElementById('recent-emails-count'),
+  refreshEmailsBtn: document.getElementById('refresh-emails-btn'),
+  recentEmailsEmpty: document.getElementById('recent-emails-empty'),
+  recentEmailsTableWrap: document.getElementById('recent-emails-table-wrap'),
+  recentEmailsTbody: document.getElementById('recent-emails-tbody'),
+
+  // Quick Send Email Modal Elements
+  quickEmailModal: document.getElementById('quick-email-modal'),
+  quickEmailForm: document.getElementById('quick-email-form'),
+  quickEmailNoticeTitle: document.getElementById('quick-email-notice-title'),
+  quickEmailRecipients: document.getElementById('quick-email-recipients'),
+  quickEmailError: document.getElementById('quick-email-error'),
+  quickRecentRecipientsWrap: document.getElementById('quick-recent-recipients-wrap'),
+  quickRecentRecipientsChips: document.getElementById('quick-recent-recipients-chips'),
+  quickAddAllRecentBtn: document.getElementById('quick-add-all-recent-btn'),
+  submitQuickEmailBtn: document.getElementById('submit-quick-email-btn'),
+  cancelQuickEmailBtn: document.getElementById('cancel-quick-email-btn'),
+  closeQuickEmailBtn: document.getElementById('close-quick-email-btn'),
 
   // Delete Confirmation Modal Elements
   deleteModal: document.getElementById('delete-modal'),
@@ -68,6 +95,9 @@ const elements = {
 // Component State
 let announcementsCache = [];
 let itemToDelete = null;
+let quickEmailTargetItem = null;
+let recentRecipientsCache = [];
+let emailLogsCache = [];
 let selectedNewFiles = []; // Array of local File objects
 let persistedFiles = [];   // Array of { url, name, isImage, size }
 let linksList = [];        // Array of { label, url }
@@ -107,6 +137,61 @@ function initAdmin() {
   elements.closeFormModalBtn.addEventListener('click', closeFormModal);
   elements.cancelFormBtn.addEventListener('click', closeFormModal);
 
+  // Email Option Listeners (Create/Edit Modal)
+  if (elements.formSendEmail) {
+    elements.formSendEmail.addEventListener('change', () => {
+      toggleEmailOptions(elements.formSendEmail.checked);
+    });
+  }
+  if (elements.formEmailRecipients) {
+    elements.formEmailRecipients.addEventListener('input', () => {
+      renderRecentChips({
+        wrapEl: elements.recentRecipientsWrap,
+        chipsEl: elements.recentRecipientsChips,
+        inputEl: elements.formEmailRecipients,
+      });
+    });
+  }
+  if (elements.addAllRecentBtn) {
+    elements.addAllRecentBtn.addEventListener('click', () => {
+      addAllRecentToInput(elements.formEmailRecipients);
+      renderRecentChips({
+        wrapEl: elements.recentRecipientsWrap,
+        chipsEl: elements.recentRecipientsChips,
+        inputEl: elements.formEmailRecipients,
+      });
+    });
+  }
+
+  // Quick Send Email Modal Listeners
+  if (elements.quickEmailForm) {
+    elements.quickEmailForm.addEventListener('submit', handleQuickEmailSubmit);
+    elements.closeQuickEmailBtn.addEventListener('click', closeQuickEmailModal);
+    elements.cancelQuickEmailBtn.addEventListener('click', closeQuickEmailModal);
+    elements.quickEmailRecipients.addEventListener('input', () => {
+      renderRecentChips({
+        wrapEl: elements.quickRecentRecipientsWrap,
+        chipsEl: elements.quickRecentRecipientsChips,
+        inputEl: elements.quickEmailRecipients,
+      });
+    });
+    elements.quickAddAllRecentBtn.addEventListener('click', () => {
+      addAllRecentToInput(elements.quickEmailRecipients);
+      renderRecentChips({
+        wrapEl: elements.quickRecentRecipientsWrap,
+        chipsEl: elements.quickRecentRecipientsChips,
+        inputEl: elements.quickEmailRecipients,
+      });
+    });
+    elements.quickEmailModal.addEventListener('click', (e) => {
+      if (e.target === elements.quickEmailModal) closeQuickEmailModal();
+    });
+  }
+
+  if (elements.refreshEmailsBtn) {
+    elements.refreshEmailsBtn.addEventListener('click', loadRecentEmails);
+  }
+
   // Delete Modal Listeners
   elements.confirmDeleteBtn.addEventListener('click', handleConfirmDelete);
   elements.closeDeleteModalBtn.addEventListener('click', closeDeleteModal);
@@ -124,12 +209,14 @@ function initAdmin() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (elements.formModal.classList.contains('active')) closeFormModal();
+      if (elements.quickEmailModal && elements.quickEmailModal.classList.contains('active')) closeQuickEmailModal();
       if (elements.deleteModal.classList.contains('active')) closeDeleteModal();
     }
   });
 
   // 3. Initial load from database
   loadAdminAnnouncements();
+  loadRecentEmails();
 }
 
 /**
@@ -275,6 +362,13 @@ function renderTableRows(items) {
     const actionGroup = createElement('div');
     actionGroup.style.display = 'inline-flex';
     actionGroup.style.gap = 'var(--space-2)';
+
+    // Mail Button
+    const mailBtn = createElement('button', ['btn', 'btn-secondary', 'btn-sm'], 'Mail');
+    mailBtn.type = 'button';
+    mailBtn.title = 'Send this announcement via email';
+    mailBtn.addEventListener('click', () => openQuickEmailModal(item));
+    actionGroup.appendChild(mailBtn);
 
     // Edit Button
     const editBtn = createElement('button', ['btn', 'btn-secondary', 'btn-sm'], 'Edit');
@@ -531,6 +625,12 @@ function openCreateModal() {
   now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
   elements.formPublishedAt.value = now.toISOString().slice(0, 16);
 
+  if (elements.formSendEmail) {
+    elements.formSendEmail.checked = false;
+    toggleEmailOptions(false);
+    elements.formEmailRecipients.value = '';
+  }
+
   clearValidationErrors();
   elements.formModal.classList.add('active');
   elements.formTitle.focus();
@@ -566,6 +666,12 @@ function openEditModal(item) {
   }
 
   elements.formPinned.checked = Boolean(item.pinned);
+
+  if (elements.formSendEmail) {
+    elements.formSendEmail.checked = false;
+    toggleEmailOptions(false);
+    elements.formEmailRecipients.value = '';
+  }
 
   // Initialize multiple files
   selectedNewFiles = [];
@@ -612,6 +718,11 @@ function closeFormModal() {
   elements.formModal.classList.remove('active');
   elements.announcementForm.reset();
   elements.formId.value = '';
+  if (elements.formSendEmail) {
+    elements.formSendEmail.checked = false;
+    toggleEmailOptions(false);
+    elements.formEmailRecipients.value = '';
+  }
   selectedNewFiles = [];
   persistedFiles = [];
   linksList = [];
@@ -636,6 +747,8 @@ async function handleFormSubmit(e) {
   const publishedAtRaw = elements.formPublishedAt.value;
   const deadlineRaw = elements.formDeadline.value;
   const pinned = elements.formPinned.checked;
+  const sendEmail = elements.formSendEmail ? elements.formSendEmail.checked : false;
+  const emailRecipientsRaw = elements.formEmailRecipients ? elements.formEmailRecipients.value : '';
 
   // Validation
   let hasError = false;
@@ -648,6 +761,28 @@ async function handleFormSubmit(e) {
     elements.descError.style.display = 'block';
     elements.formDescription.classList.add('is-invalid');
     hasError = true;
+  }
+
+  let validEmailList = [];
+  if (sendEmail) {
+    const { validEmails, invalidEmails } = parseEmailInput(emailRecipientsRaw);
+    if (invalidEmails.length > 0) {
+      showFieldEmailError(
+        elements.formEmailRecipients,
+        elements.emailRecipientsError,
+        `Invalid email(s): ${invalidEmails.join(', ')}`
+      );
+      hasError = true;
+    } else if (validEmails.length === 0) {
+      showFieldEmailError(
+        elements.formEmailRecipients,
+        elements.emailRecipientsError,
+        'Please enter at least one valid recipient email address.'
+      );
+      hasError = true;
+    } else {
+      validEmailList = validEmails;
+    }
   }
 
   if (hasError) return;
@@ -697,24 +832,39 @@ async function handleFormSubmit(e) {
     attachmentUrl: primaryAttachmentUrl,
     files: allUploadedFiles,
     links: validLinks,
+    sendEmail,
+    emailRecipients: sendEmail ? validEmailList : [],
   };
 
   // Set submitting state
   elements.saveBtn.disabled = true;
-  elements.saveBtn.textContent = 'Saving to Database...';
+  elements.saveBtn.textContent = sendEmail ? 'Saving & Sending Email...' : 'Saving to Database...';
 
   try {
-    if (isEditing) {
-      await api.updateAnnouncement(id, payload);
-      showAlert(`Announcement "${title}" updated successfully!`, 'success');
+    const res = isEditing
+      ? await api.updateAnnouncement(id, payload)
+      : await api.createAnnouncement(payload);
+
+    const actionWord = isEditing ? 'updated' : 'created';
+    if (res && res.emailResult) {
+      if (res.emailResult.sent) {
+        showAlert(
+          `Announcement "${title}" ${actionWord} & emailed to ${res.emailResult.recipients.length} recipient(s)!`,
+          'success'
+        );
+      } else {
+        showAlert(
+          `Announcement "${title}" ${actionWord}, but email delivery failed: ${res.emailResult.error}`,
+          'error'
+        );
+      }
     } else {
-      await api.createAnnouncement(payload);
-      showAlert(`Announcement "${title}" created successfully!`, 'success');
+      showAlert(`Announcement "${title}" ${actionWord} successfully!`, 'success');
     }
 
     closeFormModal();
     // Synchronize fresh data from backend
-    await loadAdminAnnouncements();
+    await Promise.all([loadAdminAnnouncements(), loadRecentEmails()]);
   } catch (err) {
     console.error('[Form Submit Error]', err);
     if (err.status === 401) return handleAuthExpired();
@@ -785,6 +935,321 @@ function clearValidationErrors() {
   elements.descError.style.display = 'none';
   elements.formTitle.classList.remove('is-invalid');
   elements.formDescription.classList.remove('is-invalid');
+  if (elements.emailRecipientsError && elements.formEmailRecipients) {
+    elements.emailRecipientsError.style.display = 'none';
+    elements.formEmailRecipients.classList.remove('is-invalid');
+  }
+}
+
+/* ==========================================================================
+   Email Notifications & Recently Sent Emails History Helpers
+   ========================================================================== */
+
+const EMAIL_INPUT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i;
+
+function parseEmailInput(rawStr) {
+  const parts = String(rawStr || '')
+    .split(/[,;\n\r\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const validSet = new Set();
+  const invalidEmails = [];
+
+  for (const part of parts) {
+    const normalized = part.toLowerCase();
+    if (EMAIL_INPUT_REGEX.test(normalized)) {
+      validSet.add(normalized);
+    } else {
+      invalidEmails.push(part);
+    }
+  }
+
+  return { validEmails: Array.from(validSet), invalidEmails };
+}
+
+function showFieldEmailError(inputEl, errorEl, message) {
+  if (errorEl) {
+    errorEl.textContent = message;
+    errorEl.style.display = 'block';
+  }
+  if (inputEl) {
+    inputEl.classList.add('is-invalid');
+  }
+}
+
+function toggleEmailOptions(show) {
+  if (!elements.emailOptionsContainer) return;
+  elements.emailOptionsContainer.style.display = show ? 'block' : 'none';
+  if (show) {
+    renderRecentChips({
+      wrapEl: elements.recentRecipientsWrap,
+      chipsEl: elements.recentRecipientsChips,
+      inputEl: elements.formEmailRecipients,
+    });
+  } else if (elements.emailRecipientsError && elements.formEmailRecipients) {
+    elements.emailRecipientsError.style.display = 'none';
+    elements.formEmailRecipients.classList.remove('is-invalid');
+  }
+}
+
+function addAllRecentToInput(inputEl) {
+  if (!inputEl || recentRecipientsCache.length === 0) return;
+  const { validEmails } = parseEmailInput(inputEl.value);
+  const merged = Array.from(new Set([...validEmails, ...recentRecipientsCache]));
+  inputEl.value = merged.join(', ');
+}
+
+function renderRecentChips({ wrapEl, chipsEl, inputEl }) {
+  if (!wrapEl || !chipsEl || !inputEl) return;
+
+  if (recentRecipientsCache.length === 0) {
+    wrapEl.style.display = 'none';
+    chipsEl.innerHTML = '';
+    return;
+  }
+
+  wrapEl.style.display = 'block';
+  chipsEl.innerHTML = '';
+
+  const { validEmails: currentEmails } = parseEmailInput(inputEl.value);
+  const activeSet = new Set(currentEmails);
+
+  recentRecipientsCache.forEach((email) => {
+    const isSelected = activeSet.has(email);
+    const chip = createElement('button', [], `${isSelected ? '✓ ' : '+ '}${email}`);
+    chip.type = 'button';
+    chip.style.cssText = isSelected
+      ? 'padding: 4px 10px; border-radius: 999px; border: 1px solid #0284c7; background: #0284c7; color: #ffffff; font-size: 12px; font-weight: 500; cursor: pointer;'
+      : 'padding: 4px 10px; border-radius: 999px; border: 1px solid #bae6fd; background: #ffffff; color: #0369a1; font-size: 12px; font-weight: 500; cursor: pointer;';
+
+    chip.addEventListener('click', () => {
+      const { validEmails } = parseEmailInput(inputEl.value);
+      const nextSet = new Set(validEmails);
+      if (nextSet.has(email)) {
+        nextSet.delete(email);
+      } else {
+        nextSet.add(email);
+      }
+      inputEl.value = Array.from(nextSet).join(', ');
+      renderRecentChips({ wrapEl, chipsEl, inputEl });
+    });
+
+    chipsEl.appendChild(chip);
+  });
+}
+
+async function loadRecentEmails() {
+  try {
+    const activity = await api.getRecentEmails();
+    emailLogsCache = Array.isArray(activity.logs) ? activity.logs : [];
+    recentRecipientsCache = Array.isArray(activity.recentRecipients) ? activity.recentRecipients : [];
+
+    renderRecentEmailLogs(emailLogsCache);
+
+    // Refresh chips if either modal is currently open
+    if (elements.formSendEmail && elements.formSendEmail.checked) {
+      renderRecentChips({
+        wrapEl: elements.recentRecipientsWrap,
+        chipsEl: elements.recentRecipientsChips,
+        inputEl: elements.formEmailRecipients,
+      });
+    }
+    if (elements.quickEmailModal && elements.quickEmailModal.classList.contains('active')) {
+      renderRecentChips({
+        wrapEl: elements.quickRecentRecipientsWrap,
+        chipsEl: elements.quickRecentRecipientsChips,
+        inputEl: elements.quickEmailRecipients,
+      });
+    }
+  } catch (err) {
+    console.error('[Load Recent Emails Error]', err);
+    if (err.status === 401) handleAuthExpired();
+  }
+}
+
+function renderRecentEmailLogs(logs) {
+  if (!elements.recentEmailsTbody || !elements.recentEmailsCount) return;
+
+  elements.recentEmailsCount.textContent = String(logs.length);
+  elements.recentEmailsTbody.innerHTML = '';
+
+  if (logs.length === 0) {
+    elements.recentEmailsEmpty.style.display = 'block';
+    elements.recentEmailsTableWrap.style.display = 'none';
+    return;
+  }
+
+  elements.recentEmailsEmpty.style.display = 'none';
+  elements.recentEmailsTableWrap.style.display = 'block';
+
+  logs.forEach((log) => {
+    const tr = createElement('tr');
+    tr.style.borderBottom = '1px solid var(--color-border)';
+
+    // 1. Sent At
+    const tdDate = createElement('td');
+    tdDate.style.cssText = 'padding: var(--space-3) var(--space-4); color: var(--color-text-muted); white-space: nowrap;';
+    tdDate.textContent = formatDate(log.sentAt || log.createdAt, true);
+    tr.appendChild(tdDate);
+
+    // 2. Announcement Title & Category
+    const tdNotice = createElement('td');
+    tdNotice.style.padding = 'var(--space-3) var(--space-4)';
+    const titleWrap = createElement('div', [], log.announcementTitle || 'Untitled');
+    titleWrap.style.cssText = 'font-weight: 600; color: var(--color-text-main); margin-bottom: 2px;';
+    tdNotice.appendChild(titleWrap);
+    const cat = log.category || 'General';
+    const catBadge = createElement('span', ['badge', `badge-${cat.toLowerCase()}`], cat);
+    catBadge.style.fontSize = '11px';
+    tdNotice.appendChild(catBadge);
+    tr.appendChild(tdNotice);
+
+    // 3. Recipients
+    const tdRecip = createElement('td');
+    tdRecip.style.padding = 'var(--space-3) var(--space-4)';
+    const recipWrap = createElement('div');
+    recipWrap.style.cssText = 'display: flex; flex-wrap: wrap; gap: 4px;';
+    (log.recipients || []).forEach((email) => {
+      const pill = createElement('span', [], email);
+      pill.style.cssText = 'display: inline-block; padding: 2px 8px; border-radius: 999px; background: #f1f5f9; border: 1px solid #e2e8f0; font-size: 12px; color: #334155;';
+      recipWrap.appendChild(pill);
+    });
+    tdRecip.appendChild(recipWrap);
+    tr.appendChild(tdRecip);
+
+    // 4. Attachments / Links Summary
+    const tdAttach = createElement('td');
+    tdAttach.style.cssText = 'padding: var(--space-3) var(--space-4); color: var(--color-text-muted); font-size: 12px;';
+    const parts = [];
+    if (log.attachmentCount > 0) parts.push(`${log.attachmentCount} file${log.attachmentCount > 1 ? 's' : ''}`);
+    if (log.linkCount > 0) parts.push(`${log.linkCount} link${log.linkCount > 1 ? 's' : ''}`);
+    tdAttach.textContent = parts.length > 0 ? parts.join(', ') : 'Text only';
+    tr.appendChild(tdAttach);
+
+    // 5. Status
+    const tdStatus = createElement('td');
+    tdStatus.style.padding = 'var(--space-3) var(--space-4)';
+    const isSent = log.status === 'sent';
+    const statusBadge = createElement('span', ['badge'], isSent ? 'Sent' : 'Failed');
+    statusBadge.style.cssText = isSent
+      ? 'background: #dcfce7; color: #15803d; font-weight: 600;'
+      : 'background: #fee2e2; color: #b91c1c; font-weight: 600;';
+    if (!isSent && log.errorMessage) {
+      statusBadge.title = log.errorMessage;
+    }
+    tdStatus.appendChild(statusBadge);
+    tr.appendChild(tdStatus);
+
+    // 6. Actions (Resend / Delete Log)
+    const tdActions = createElement('td');
+    tdActions.style.cssText = 'padding: var(--space-3) var(--space-4); text-align: right; white-space: nowrap;';
+    const btnGroup = createElement('div');
+    btnGroup.style.cssText = 'display: inline-flex; gap: 6px;';
+
+    const matchedNotice = announcementsCache.find((a) => (a._id || a.id) === log.announcementId);
+    if (matchedNotice) {
+      const resendBtn = createElement('button', ['btn', 'btn-secondary', 'btn-sm'], 'Resend');
+      resendBtn.type = 'button';
+      resendBtn.addEventListener('click', () => {
+        openQuickEmailModal(matchedNotice, (log.recipients || []).join(', '));
+      });
+      btnGroup.appendChild(resendBtn);
+    }
+
+    const delLogBtn = createElement('button', ['btn', 'btn-danger', 'btn-sm'], 'Remove');
+    delLogBtn.type = 'button';
+    delLogBtn.addEventListener('click', () => handleDeleteEmailLog(log._id || log.id));
+    btnGroup.appendChild(delLogBtn);
+
+    tdActions.appendChild(btnGroup);
+    tr.appendChild(tdActions);
+    elements.recentEmailsTbody.appendChild(tr);
+  });
+}
+
+async function handleDeleteEmailLog(logId) {
+  if (!logId) return;
+  try {
+    await api.deleteEmailLog(logId);
+    await loadRecentEmails();
+  } catch (err) {
+    if (err.status === 401) return handleAuthExpired();
+    showAlert(`Failed to remove email log: ${err.message}`, 'error');
+  }
+}
+
+function openQuickEmailModal(item, prefillRecipients = '') {
+  if (!elements.quickEmailModal) return;
+  quickEmailTargetItem = item;
+  elements.quickEmailNoticeTitle.textContent = item.title || 'Untitled Notice';
+  elements.quickEmailRecipients.value = prefillRecipients;
+  elements.quickEmailError.style.display = 'none';
+  elements.quickEmailRecipients.classList.remove('is-invalid');
+
+  renderRecentChips({
+    wrapEl: elements.quickRecentRecipientsWrap,
+    chipsEl: elements.quickRecentRecipientsChips,
+    inputEl: elements.quickEmailRecipients,
+  });
+
+  elements.quickEmailModal.classList.add('active');
+  elements.quickEmailRecipients.focus();
+}
+
+function closeQuickEmailModal() {
+  if (!elements.quickEmailModal) return;
+  quickEmailTargetItem = null;
+  elements.quickEmailModal.classList.remove('active');
+  elements.quickEmailForm.reset();
+  elements.quickEmailError.style.display = 'none';
+  elements.quickEmailRecipients.classList.remove('is-invalid');
+}
+
+async function handleQuickEmailSubmit(e) {
+  e.preventDefault();
+  if (!quickEmailTargetItem) return;
+
+  elements.quickEmailError.style.display = 'none';
+  elements.quickEmailRecipients.classList.remove('is-invalid');
+
+  const { validEmails, invalidEmails } = parseEmailInput(elements.quickEmailRecipients.value);
+  if (invalidEmails.length > 0) {
+    showFieldEmailError(
+      elements.quickEmailRecipients,
+      elements.quickEmailError,
+      `Invalid email(s): ${invalidEmails.join(', ')}`
+    );
+    return;
+  }
+  if (validEmails.length === 0) {
+    showFieldEmailError(
+      elements.quickEmailRecipients,
+      elements.quickEmailError,
+      'Please enter at least one valid recipient email address.'
+    );
+    return;
+  }
+
+  const noticeId = quickEmailTargetItem._id || quickEmailTargetItem.id;
+  const noticeTitle = quickEmailTargetItem.title;
+
+  elements.submitQuickEmailBtn.disabled = true;
+  elements.submitQuickEmailBtn.textContent = 'Sending Email...';
+
+  try {
+    const res = await api.sendAnnouncementEmail(noticeId, validEmails);
+    showAlert(res.message || `Email for "${noticeTitle}" sent to ${validEmails.length} recipient(s)!`, 'success');
+    closeQuickEmailModal();
+    await loadRecentEmails();
+  } catch (err) {
+    if (err.status === 401) return handleAuthExpired();
+    showAlert(`Failed to send email: ${err.message}`, 'error');
+    await loadRecentEmails();
+  } finally {
+    elements.submitQuickEmailBtn.disabled = false;
+    elements.submitQuickEmailBtn.textContent = 'Send Email';
+  }
 }
 
 /**
